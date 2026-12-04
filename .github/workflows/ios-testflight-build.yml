@@ -6,6 +6,7 @@ on:
       - go-saudi
     paths:
       - '.github/workflows/ios-testflight-build.yml'
+      - 'eas.json'
 
 permissions:
   contents: read
