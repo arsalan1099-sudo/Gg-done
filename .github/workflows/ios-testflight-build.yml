@@ -1,6 +1,11 @@
 name: Go Saudi iOS TestFlight Build
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - go-saudi
+    paths:
+      - '.github/workflows/ios-testflight-build.yml'
 
 permissions:
   contents: read
