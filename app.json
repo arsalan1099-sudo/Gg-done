@@ -2,7 +2,7 @@
   "expo": {
     "name": "Go Saudi",
     "slug": "go-saudi",
-    "version": "0.2.4",
+    "version": "0.2.5",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "gosaudi",
@@ -51,7 +51,7 @@
     },
     "android": {
       "package": "com.aasaa.gosaudi",
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "backgroundColor": "#063F32",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
