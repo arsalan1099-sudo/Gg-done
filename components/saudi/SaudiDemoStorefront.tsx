@@ -1,34 +1,76 @@
-import React,{useEffect,useState} from "react";
-import {View,Text,Pressable,StyleSheet} from "react-native";
-import {demoStores,filterDemoStores,DemoProduct} from "../../lib/saudiDemoStores";
+import React,{useState} from "react";
+import {View,Text,Pressable,StyleSheet,ScrollView,TextInput,Modal,Share} from "react-native";
+import {LinearGradient} from "expo-linear-gradient";
+import {Ionicons} from "@expo/vector-icons";
+import {SafeAreaView} from "react-native-safe-area-context";
+import {filterDemoStores,DemoStore,DemoProduct} from "../../lib/saudiDemoStores";
 
-export default function SaudiDemoStorefront({lang,city,query}:{lang:"ar"|"en";city:string;query:string}){
- const ar=lang==="ar";
- const [storeId,setStoreId]=useState<string|null>(null);
- const [product,setProduct]=useState<DemoProduct|null>(null);
+const GREEN="#063F32",GOLD="#D8AC59",CREAM="#FBF7EE",INK="#163B30",MUTED="#65776D";
+const price=(halalas:number)=>(halalas/100).toFixed(2)+" SAR";
+type Lang="ar"|"en";
+function StoreDetail({store,lang,onClose}:{store:DemoStore;lang:Lang;onClose:()=>void}){
+ const ar=lang==="ar",label=ar?"تجريبي":"DEMO";
+ const [query,setQuery]=useState("");
+ const [showSearch,setShowSearch]=useState(false);
+ const [filter,setFilter]=useState<"all"|"category">("all");
+ const [qty,setQty]=useState<Record<string,number>>({});
+ const [detail,setDetail]=useState<DemoProduct|null>(null);
+ const [bag,setBag]=useState(false);
+ const term=query.trim().toLowerCase();
+ const shown=store.products.filter(p=>!term||[p.en,p.ar].some(v=>v.toLowerCase().includes(term)));
+ const count=store.products.reduce((n,p)=>n+(qty[p.id]||0),0);
+ const total=store.products.reduce((n,p)=>n+p.priceHalalas*(qty[p.id]||0),0);
+ const change=(id:string,delta:number)=>setQty(old=>({...old,[id]:Math.max(0,Math.min(99,(old[id]||0)+delta))}));
+ const name=ar?store.ar:store.en,category=ar?store.categoryAr:store.category,city=ar?store.cityAr:store.city;
+ const share=()=>{void Share.share({message:name+" · Go Saudi · "+label+" — "+(ar?"متجر افتراضي للعرض فقط":"Fictional sample store, not available for purchase")}).catch(()=>{});};
+ return <SafeAreaView style={s.page}>
+  <ScrollView style={{flex:1}} contentContainerStyle={{paddingBottom:count?110:30}} stickyHeaderIndices={[2]} keyboardShouldPersistTaps="handled">
+   <LinearGradient colors={["#075442","#063F32","#102E27"]} style={s.hero}>
+    <View style={s.heroTools}><Pressable style={s.heroBtn} onPress={onClose} accessibilityLabel={ar?"رجوع":"Back to demo stores"} accessibilityRole="button"><Ionicons name="arrow-back" color="#fff" size={23}/></Pressable>
+      <View style={s.row}><Pressable style={s.heroBtn} onPress={()=>{setShowSearch(v=>!v);setBag(false)}} accessibilityLabel={ar?"بحث":"Search store"} accessibilityRole="button"><Ionicons name="search" size={22} color="#fff"/></Pressable>
+      <Pressable style={s.heroBtn} onPress={share} accessibilityLabel={ar?"مشاركة":"Share demo store"} accessibilityRole="button"><Ionicons name="share-social-outline" size={22} color="#fff"/></Pressable></View>
+    </View>
+    <Text style={s.heroEmoji}>{store.emoji}</Text><Text style={s.heroCaption}>GO SAUDI · {label}</Text>
+   </LinearGradient>
+   <View style={s.heroInfo}><Text style={s.storeTitle}>{name}</Text><Text style={s.note}>{ar?"متجر افتراضي لعرض تجربة التسوق":"Sample storefront to explore the shopping experience"}</Text>
+    <View style={s.row}><Text style={s.tag}>{category}</Text><Text style={s.tag}>{city}</Text><Text style={s.badge}>{label}</Text></View>
+    <Text style={s.note}>{ar?"التواصل مع البائع والشراء غير متاحين في العرض التجريبي.":"Seller contact and real purchases are unavailable in this demo."}</Text>
+   </View>
+   <View style={s.sticky}>
+    {showSearch?<View style={s.search}><Ionicons name="search" size={19} color={MUTED}/><TextInput value={query} onChangeText={setQuery} style={s.input} placeholder={ar?"ابحث في المتجر":"Search in this store..."} placeholderTextColor={MUTED}/><Pressable onPress={()=>setQuery("")} accessibilityLabel={ar?"مسح البحث":"Clear search"}><Ionicons name="close-circle" size={19} color={MUTED}/></Pressable></View>:null}
+    <View style={s.row}>{(["all","category"] as const).map(v=><Pressable key={v} style={[s.chip,filter===v&&s.activeChip]} onPress={()=>{setFilter(v);setBag(false)}} accessibilityRole="button" accessibilityState={{selected:filter===v}}><Text style={[s.chipText,filter===v&&s.white]}>{v==="all"?(ar?"الكل":"All"):category}</Text></Pressable>)}</View>
+   </View>
+   <View style={s.infoRow}>{[{icon:"location-outline" as const,value:city,label:ar?"المدينة":"City"},{icon:"cube-outline" as const,value:String(store.products.length),label:ar?"المنتجات":"Products"},{icon:"shield-checkmark-outline" as const,value:label,label:ar?"وضع العرض":"Preview mode"}].map(x=><View key={x.label} style={s.info}><Ionicons name={x.icon} color={GREEN} size={20}/><Text style={s.name}>{x.value}</Text><Text style={s.note}>{x.label}</Text></View>)}</View>
+   <View style={s.location}><Ionicons name="location" size={22} color={GREEN}/><View style={{flex:1}}><Text style={s.name}>{ar?"موقع المتجر":"Store location"}</Text><Text style={s.note}>{city} · {ar?"المملكة العربية السعودية":"Saudi Arabia"}</Text><Text style={s.note}>{ar?"مدينة توضيحية فقط":"Illustrative city only; no physical shop address."}</Text></View></View>
+   <View style={s.menu}><View style={s.titleRow}><Text style={s.title}>{bag?(ar?"سلة تجريبية":"Demo bag"):(ar?"المنتجات":"Products")}</Text><Text style={s.note}>{bag?count:shown.length} {ar?"منتجات":"items"}</Text></View>
+    {(bag?store.products.filter(p=>(qty[p.id]||0)>0):shown).map(p=><View key={p.id} style={s.product}>
+      <Pressable style={s.productInfo} onPress={()=>setDetail(p)} accessibilityRole="button"><Text style={s.name}>{ar?p.ar:p.en}</Text><Text style={s.note}>{ar?"منتج وسعر للتوضيح فقط":"Sample product · illustrative price"}</Text><Text style={s.price}>{price(p.priceHalalas)}</Text></Pressable>
+      <View style={s.productRight}><Pressable onPress={()=>setDetail(p)} accessibilityRole="button" style={s.productImage}><Text style={s.productEmoji}>{p.emoji}</Text></Pressable>
+      {qty[p.id]>0?<View style={s.qty}><Pressable onPress={()=>change(p.id,-1)} accessibilityRole="button" accessibilityLabel={ar?"إنقاص":"Decrease quantity"} style={s.qtyBtn}><Ionicons name="remove" size={18} color={GREEN}/></Pressable><Text style={s.name}>{qty[p.id]}</Text><Pressable onPress={()=>change(p.id,1)} accessibilityRole="button" accessibilityLabel={ar?"زيادة":"Increase quantity"} style={s.qtyBtn}><Ionicons name="add" size={18} color={GREEN}/></Pressable></View>:<Pressable style={s.add} onPress={()=>change(p.id,1)} accessibilityRole="button"><Ionicons name="add" size={17} color="#fff"/><Text style={s.white}>{ar?"إضافة":"ADD"}</Text></Pressable>}
+      </View></View>)}
+    {(!bag&&shown.length===0||bag&&count===0)?<Text style={s.note}>{ar?"لا توجد منتجات":"No matching products"}</Text>:null}
+    <Text style={s.notice}>{ar?"سلة محلية للتجربة فقط. الطلب والدفع غير متاحين.":"Demo quantities stay on this screen only. No order or payment can be placed."}</Text>
+   </View>
+  </ScrollView>
+  {count>0?<View style={s.cartBar}><View><Text style={s.white}>{count} {ar?"منتجات تجريبية":"demo items"}</Text><Text style={s.cartPrice}>{price(total)}</Text></View><Pressable onPress={()=>setBag(v=>!v)} accessibilityRole="button" style={s.cartAction}><Text style={s.white}>{bag?(ar?"المنتجات":"Back to products"):(ar?"عرض السلة":"View demo bag")} →</Text></Pressable></View>:null}
+  <Modal visible={detail!==null} transparent animationType="fade" onRequestClose={()=>setDetail(null)}><View style={s.overlay}><View style={s.popup}>{detail?<><Text style={s.productEmoji}>{detail.emoji}</Text><Text style={s.storeTitle}>{ar?detail.ar:detail.en}</Text><Text style={s.price}>{price(detail.priceHalalas)}</Text><Text style={s.note}>{ar?"سعر توضيحي فقط":"Sample price only — not for sale"}</Text><Pressable style={s.add} accessibilityRole="button" onPress={()=>{change(detail.id,1);setDetail(null)}}><Text style={s.white}>{ar?"إضافة تجريبية":"Add to demo bag"}</Text></Pressable></>:null}<Pressable onPress={()=>setDetail(null)} accessibilityRole="button"><Text style={s.link}>{ar?"إغلاق":"Close"}</Text></Pressable></View></View></Modal>
+ </SafeAreaView>;
+}
+export default function SaudiDemoStorefront({lang,city,query}:{lang:Lang;city:string;query:string}){
+ const ar=lang==="ar",label=ar?"تجريبي":"DEMO";
+ const [selected,setSelected]=useState<DemoStore|null>(null);
  const stores=filterDemoStores(city,query);
- const selected=stores.find(s=>s.id===storeId);
- useEffect(()=>{setStoreId(null);setProduct(null)},[city,query]);
- const label=ar?"تجريبي":"DEMO";
- const price=(p:DemoProduct)=>(p.priceHalalas/100).toFixed(2)+" SAR";
  return <View style={s.section}>
-   <View style={s.titleRow}><Text accessibilityRole="header" style={s.title}>{ar?"متاجر تجريبية":"Demo stores"}</Text><Text style={s.badge}>{label}</Text></View>
-   <Text style={s.note}>{ar?"متاجر ومنتجات افتراضية للتجربة فقط. لا يمكن الشراء أو الدفع.":"Fictional stores and sample prices for preview only. No real orders or payments."}</Text>
-   {selected?<View style={s.detail}>
-      <Pressable accessibilityRole="button" accessibilityLabel={ar?"جميع المتاجر":"Back to demo stores"} onPress={()=>{setStoreId(null);setProduct(null)}}><Text style={s.link}>{ar?"← جميع المتاجر":"← All demo stores"}</Text></Pressable>
-      <Text style={s.storeEmoji}>{selected.emoji}</Text><Text style={s.name}>{ar?selected.ar:selected.en}</Text>
-      <Text style={s.note}>{ar?selected.cityAr:selected.city} · {ar?selected.categoryAr:selected.category} · {label}</Text>
-      <Text accessibilityRole="header" style={s.title}>{ar?"منتجات تجريبية":"Sample products"}</Text>
-      <View style={s.grid}>{selected.products.map(p=><Pressable key={p.id} accessibilityRole="button" onPress={()=>setProduct(p)} style={s.product}>
-        <Text style={s.emoji}>{p.emoji}</Text><Text style={s.name}>{ar?p.ar:p.en}</Text><Text style={s.price}>{price(p)}</Text><Text style={s.badge}>{label}</Text>
-      </Pressable>)}</View>
-      {product?<View style={s.productDetail}><Text style={s.emoji}>{product.emoji}</Text><Text style={s.name}>{ar?product.ar:product.en}</Text><Text style={s.price}>{price(product)}</Text><Text style={s.note}>{ar?"سعر توضيحي فقط. الشراء غير متاح.":"Illustrative price only. Not available to purchase."}</Text><Pressable accessibilityRole="button" onPress={()=>setProduct(null)}><Text style={s.link}>{ar?"إغلاق":"Close details"}</Text></Pressable></View>:null}
-   </View>:<View style={s.grid}>{stores.map(store=><Pressable accessibilityRole="button" accessibilityLabel={(ar?store.ar:store.en)+" · "+label} key={store.id} onPress={()=>{setStoreId(store.id);setProduct(null)}} style={s.store}>
-      <Text style={s.storeEmoji}>{store.emoji}</Text><Text style={s.name}>{ar?store.ar:store.en}</Text><Text style={s.note}>{ar?store.cityAr:store.city} · {ar?store.categoryAr:store.category}</Text><Text style={s.note}>{store.products.length} {ar?"منتجات":"products"}</Text><Text style={s.open}>{ar?"فتح المتجر":"Open store"} →</Text>
-   </Pressable>)}</View>}
-   {!selected&&stores.length===0?<Text style={s.note}>{ar?"لا توجد متاجر تجريبية مطابقة":"No demo stores match this city or search."}</Text>:null}
+  <View style={s.titleRow}><Text style={s.title} accessibilityRole="header">{ar?"متاجر تجريبية":"Demo stores"}</Text><Text style={s.badge}>{label}</Text></View>
+  <Text style={s.note}>{ar?"متاجر ومنتجات افتراضية للعرض فقط":"Fictional stores and sample products for preview only."}</Text>
+  <View style={s.grid}>{stores.map(store=><Pressable key={store.id} style={s.store} accessibilityRole="button" accessibilityLabel={(ar?store.ar:store.en)+" · "+label} onPress={()=>setSelected(store)}>
+   <LinearGradient colors={["#E9E6D2","#D8C99F"]} style={s.cover}><Text style={s.storeEmoji}>{store.emoji}</Text><Text style={s.badge}>{label}</Text></LinearGradient>
+   <View style={s.storeBody}><Text style={s.name}>{ar?store.ar:store.en}</Text><Text style={s.note}>{ar?store.cityAr:store.city} · {ar?store.categoryAr:store.category}</Text><Text style={s.link}>{ar?"فتح المتجر":"Open store"} →</Text></View>
+  </Pressable>)}</View>
+  {stores.length===0?<Text style={s.note}>{ar?"لا توجد متاجر مطابقة":"No matching demo stores."}</Text>:null}
+  <Modal visible={selected!==null} animationType="slide" onRequestClose={()=>setSelected(null)}>{selected?<StoreDetail key={selected.id} store={selected} lang={lang} onClose={()=>setSelected(null)}/>:null}</Modal>
  </View>;
 }
 const s=StyleSheet.create({
- section:{marginTop:24,marginBottom:22,gap:12},titleRow:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},title:{fontSize:20,fontWeight:"900",color:"#063F32"},badge:{color:"#775B29",backgroundColor:"#F0E3BE",paddingHorizontal:9,paddingVertical:5,borderRadius:9,fontWeight:"800",fontSize:11,alignSelf:"flex-start"},note:{color:"#63776A",fontSize:12,lineHeight:18},grid:{flexDirection:"row",flexWrap:"wrap",gap:10,justifyContent:"space-between"},store:{width:"48%",backgroundColor:"#FFFCF3",borderColor:"#E4D8B8",borderWidth:1,borderRadius:18,padding:13,gap:8},storeEmoji:{fontSize:35},name:{fontSize:15,fontWeight:"800",color:"#063F32"},open:{color:"#FFF8E7",fontWeight:"800",backgroundColor:"#064B3A",borderRadius:10,padding:9,textAlign:"center",fontSize:12},detail:{backgroundColor:"#FFFCF3",borderColor:"#E4D8B8",borderWidth:1,borderRadius:18,padding:14,gap:12},link:{fontWeight:"800",color:"#08634D",paddingVertical:9},product:{width:"48%",padding:12,borderRadius:14,borderWidth:1,borderColor:"#E4D8B8",gap:7},emoji:{fontSize:34},price:{fontSize:16,fontWeight:"900",color:"#986F2B"},productDetail:{padding:14,backgroundColor:"#F4EBD6",borderRadius:14,gap:8}
+ page:{flex:1,backgroundColor:CREAM},section:{marginVertical:22,gap:12},titleRow:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:8},title:{fontSize:20,fontWeight:"900",color:INK},badge:{color:"#715626",backgroundColor:"#F0E3BE",paddingHorizontal:9,paddingVertical:5,borderRadius:8,fontWeight:"800",fontSize:11,alignSelf:"flex-start"},note:{color:MUTED,fontSize:12,lineHeight:19},grid:{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",gap:10},store:{width:"48%",backgroundColor:"#fff",borderWidth:1,borderColor:"#E6DCC4",borderRadius:17,overflow:"hidden"},cover:{height:100,alignItems:"center",justifyContent:"center",gap:5},storeEmoji:{fontSize:34},storeBody:{padding:12,gap:5},name:{fontSize:15,fontWeight:"800",color:INK},link:{color:GREEN,fontWeight:"800",paddingVertical:5},hero:{height:230,padding:18,justifyContent:"space-between",alignItems:"center"},heroTools:{width:"100%",flexDirection:"row",justifyContent:"space-between"},heroBtn:{backgroundColor:"#ffffff25",width:42,height:42,borderRadius:12,alignItems:"center",justifyContent:"center"},row:{flexDirection:"row",alignItems:"center",flexWrap:"wrap",gap:8},heroEmoji:{fontSize:83},heroCaption:{color:GOLD,letterSpacing:2,fontWeight:"800"},heroInfo:{backgroundColor:"#fff",padding:20,gap:9},storeTitle:{fontSize:24,fontWeight:"900",color:INK},tag:{color:GREEN,backgroundColor:"#E3F1E8",borderRadius:20,paddingHorizontal:11,paddingVertical:5,fontWeight:"700",fontSize:12},sticky:{backgroundColor:CREAM,paddingHorizontal:16,paddingVertical:10,gap:10},search:{flexDirection:"row",alignItems:"center",gap:8,backgroundColor:"#fff",paddingHorizontal:12,borderWidth:1,borderColor:"#E6DCC4",borderRadius:12},input:{flex:1,minHeight:44,color:INK,fontSize:14},chip:{paddingHorizontal:17,paddingVertical:9,borderWidth:1,borderColor:"#E6DCC4",borderRadius:20,backgroundColor:"#fff"},activeChip:{backgroundColor:GREEN,borderColor:GREEN},chipText:{fontWeight:"700",color:MUTED},white:{color:"#fff",fontWeight:"800",fontSize:13},infoRow:{flexDirection:"row",gap:8,paddingHorizontal:16,marginVertical:12},info:{flex:1,backgroundColor:"#fff",borderRadius:13,padding:10,gap:5},location:{marginHorizontal:16,backgroundColor:"#fff",padding:15,borderRadius:15,flexDirection:"row",gap:10},menu:{padding:16,gap:12},product:{flexDirection:"row",backgroundColor:"#fff",borderRadius:16,padding:14,gap:12,elevation:2},productInfo:{flex:1,justifyContent:"center",gap:7},price:{fontSize:17,fontWeight:"900",color:GREEN},productRight:{alignItems:"center",gap:8},productImage:{width:100,height:100,backgroundColor:"#F4EBD6",borderRadius:14,alignItems:"center",justifyContent:"center"},productEmoji:{fontSize:44},add:{backgroundColor:GREEN,borderRadius:10,paddingHorizontal:16,paddingVertical:9,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:4},qty:{flexDirection:"row",alignItems:"center",borderWidth:1,borderColor:GREEN,borderRadius:10,gap:4},qtyBtn:{width:30,height:34,justifyContent:"center",alignItems:"center"},notice:{color:MUTED,padding:12,backgroundColor:"#F0E3BE",borderRadius:10,fontSize:12},cartBar:{position:"absolute",bottom:20,left:16,right:16,backgroundColor:GREEN,borderRadius:16,padding:15,flexDirection:"row",alignItems:"center",justifyContent:"space-between",elevation:6},cartPrice:{color:GOLD,fontSize:16,fontWeight:"900"},cartAction:{padding:10,borderColor:GOLD,borderWidth:1,borderRadius:10},overlay:{flex:1,backgroundColor:"#0008",justifyContent:"center",padding:25},popup:{backgroundColor:"#fff",borderRadius:20,padding:20,gap:12}
 });
