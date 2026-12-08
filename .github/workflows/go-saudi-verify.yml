@@ -4,7 +4,7 @@ on:
   push:
     branches: [go-saudi]
   pull_request:
-    branches: [go-saudi]
+    branches: [go-saudi, fix/go-saudi-production-readiness]
   workflow_dispatch:
 
 jobs:
@@ -35,7 +35,43 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
+      - name: Prepare disposable database access roles
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE go_saudi_app NOLOGIN;
+          GRANT USAGE ON SCHEMA public TO go_saudi_app;
+          SQL
       - run: npm run db:saudi:migrate
+      - name: Verify Saudi server-only RLS and migration idempotence
+        run: |
+          npm run db:saudi:migrate
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $test$
+          BEGIN
+            IF (SELECT count(*) FROM pg_tables WHERE schemaname='public' AND rowsecurity) <> 21
+              OR (SELECT count(*) FROM pg_tables WHERE schemaname='public') <> 21 THEN
+              RAISE EXCEPTION 'Expected all 21 Saudi tables to have RLS';
+            END IF;
+            IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='public' AND
+              (has_table_privilege('anon',format('public.%I',tablename),'SELECT,INSERT,UPDATE,DELETE')
+              OR has_table_privilege('authenticated',format('public.%I',tablename),'SELECT,INSERT,UPDATE,DELETE'))) THEN
+              RAISE EXCEPTION 'Unexpected client privileges';
+            END IF;
+            IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='public' AND NOT
+              has_table_privilege('go_saudi_app',format('public.%I',tablename),'SELECT')) THEN
+              RAISE EXCEPTION 'Missing backend read grant';
+            END IF;
+            IF has_table_privilege('go_saudi_app','public.saudi_market_metadata','INSERT,UPDATE,DELETE') THEN
+              RAISE EXCEPTION 'Market marker must remain read-only';
+            END IF;
+          END $test$;
+          SET ROLE go_saudi_app;
+          SELECT market,schema_version FROM public.saudi_market_metadata;
+          SELECT count(*) FROM public.saudi_city_franchises;
+          RESET ROLE;
+          SQL
       - run: npm run test:saudi
       - run: npm run test:saudi:mobile
       - run: npm run test:saudi:release
