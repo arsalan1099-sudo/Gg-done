@@ -54,13 +54,15 @@ jobs:
               OR (SELECT count(*) FROM pg_tables WHERE schemaname='public') <> 21 THEN
               RAISE EXCEPTION 'Expected all 21 Saudi tables to have RLS';
             END IF;
-            IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='public' AND
-              (has_table_privilege('anon',format('public.%I',tablename),'SELECT,INSERT,UPDATE,DELETE')
-              OR has_table_privilege('authenticated',format('public.%I',tablename),'SELECT,INSERT,UPDATE,DELETE'))) THEN
+            IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+              WHERE n.nspname='public' AND c.relkind IN ('r','p') AND
+              (has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE')
+              OR has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE'))) THEN
               RAISE EXCEPTION 'Unexpected client privileges';
             END IF;
-            IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='public' AND NOT
-              has_table_privilege('go_saudi_app',format('public.%I',tablename),'SELECT')) THEN
+            IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+              WHERE n.nspname='public' AND c.relkind IN ('r','p') AND NOT
+              has_table_privilege('go_saudi_app',c.oid,'SELECT')) THEN
               RAISE EXCEPTION 'Missing backend read grant';
             END IF;
             IF has_table_privilege('go_saudi_app','public.saudi_market_metadata','INSERT,UPDATE,DELETE') THEN
