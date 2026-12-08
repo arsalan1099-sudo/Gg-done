@@ -8,6 +8,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import Svg,{Path,Rect,Circle,Line} from "react-native-svg";
 import SaudiCategoryExplorer from "./SaudiCategoryExplorer";
 import SaudiCustomerAuth from "./SaudiCustomerAuth";
+import SaudiDemoStorefront from "./SaudiDemoStorefront";
 import {saudiMainCategories,saudiSubcategories,matchesSaudiCategory,SaudiGroupId} from "../../lib/saudiCategories";
 import {SaudiProduct,CartLine,safeSaudiProduct,safeSaudiCart,changeSaudiCart,saudiCartTotal,sar} from "../../lib/saudiCart";
 
@@ -235,6 +236,7 @@ export default function SaudiPremiumShop({lang,setLang,origin,onSell}:Props){
       {shown.length>0?<View style={s.productGrid}>{shown.map(productCard)}</View>:
        live? <View style={s.emptyCard}><Text style={s.emptyTitle}>{t.noMatches}</Text></View>:
        emptyCard("products")}
+      <SaudiDemoStorefront lang={lang} city={city} query={query}/>
       <LinearGradient colors={["#0B5843","#043B30"]} style={s.merchantCard}>
        <Text style={s.merchantIcon}>✦</Text>
        <View style={s.merchantInfo}>
