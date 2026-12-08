@@ -48,3 +48,7 @@ Do **not** paste database passwords or complete database URLs into ChatGPT, a Gi
 - Postgres direct host `db.chbftivdippbqibuotry.supabase.co` is typically IPv6-only and is **not** the endpoint to use on Render Free. Use the real Supabase **Session pooler** hostname.
 - No live orders, bookings, payments, SMS OTP or merchant verifications have been performed.
 - Admin secret must be replaced with an owner-generated random bearer token **hash** before real admin operations; never commit the raw token.
+
+## 8 December 2026 — migration/runtime separation (PR #13)
+
+After the isolated Saudi schema and server-only RLS migration are applied and verified by an authorized database owner, deploy with the restricted `go_saudi_app` connection as `DATABASE_URL`. The updated `render:start` runs the server without DDL. The runtime must not possess migration-owner credentials. Execute `npm run db:saudi:migrate` separately in a controlled owner-only environment with the dedicated Saudi database connection; do not place migration-owner credentials in Render runtime or source control. Do not deploy the new start script until schema 7 and RLS are independently verified. The CI suite exercises the startup using a disposable restricted login. No production password reset, deployment or commercial activation is part of this PR.
