@@ -1,6 +1,6 @@
 import React,{useCallback,useEffect,useMemo,useState} from "react";
 import {router} from "expo-router";
-import {ActivityIndicator,Alert,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
+import {ActivityIndicator,Alert,Linking,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
 import {LinearGradient} from "expo-linear-gradient";
 import {Ionicons} from "@expo/vector-icons";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
@@ -252,6 +252,16 @@ export default function SaudiPremiumShop({lang,setLang,origin,onSell}:Props){
      search={subcategorySearch} onSearchChange={setSubcategorySearch}/>}
     {tab==="account"&&<>
       <SaudiCustomerAuth lang={lang} origin={origin}/>
+      <Pressable accessibilityRole="button" accessibilityLabel={ar?"دخول الإدارة":"Owner admin login"}
+       onPress={()=>{void Linking.openURL("https://go-saudi-prelaunch.onrender.com/saudi-admin").catch(()=>Alert.alert(ar?"تعذر فتح الإدارة":"Cannot open admin portal",ar?"حاول فتح بوابة الإدارة في المتصفح.":"Open the official Go Saudi admin portal in your browser."));}}
+       style={{marginTop:16,backgroundColor:GREEN,padding:17,borderRadius:16,borderWidth:1,borderColor:GOLD,flexDirection:"row",alignItems:"center",gap:12}}>
+        <Ionicons name="shield-checkmark-outline" size={27} color={GOLD}/>
+        <View style={{flex:1}}>
+          <Text style={{fontSize:16,fontWeight:"900",color:"#fff"}}>{ar?"دخول الإدارة":"Owner / Admin login"}</Text>
+          <Text style={{fontSize:12,color:"#D9E9DF",marginTop:4}}>{ar?"بوابة آمنة للمسؤولين المعتمدين فقط":"Secure browser portal · authorized administrators only"}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={20} color={GOLD}/>
+      </Pressable>
       <Pressable accessibilityRole="link" onPress={()=>router.push("/privacy")}
         style={{marginTop:18,padding:16,borderWidth:1,borderColor:"#D8AC59",borderRadius:12,backgroundColor:"#FFFFFF"}}>
         <Text style={{color:"#063F32",fontWeight:"700",textAlign:"center"}}>{ar?"الخصوصية وبيانات الإصدار التجريبي":"Privacy & prelaunch data notice"}</Text>
