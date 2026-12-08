@@ -2,7 +2,7 @@ name: Go Saudi - Installable Android Test APK (no Play upload)
 
 on:
   pull_request:
-    branches: [go-saudi]
+    branches: [go-saudi, fix/go-saudi-production-readiness]
     paths:
       - .github/workflows/go-saudi-android-testing-apk.yml
       - app/**
@@ -118,4 +118,38 @@ jobs:
             dist/go-saudi-prelaunch-test.apk
             dist/go-saudi-prelaunch-test.apk.sha256
           if-no-files-found: error
+          retention-days: 10
+
+      - name: Launch installed APK on Android emulator and verify marketplace UI
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            set -eu
+            mkdir -p device-evidence
+            adb install -r dist/go-saudi-prelaunch-test.apk
+            adb shell am start -W -n com.aasaa.gosaudi/.MainActivity
+            for i in $(seq 1 12); do
+              adb shell uiautomator dump /sdcard/go-saudi-window.xml >/dev/null || true
+              adb pull /sdcard/go-saudi-window.xml device-evidence/window.xml >/dev/null 2>&1 || true
+              if grep -q 'GO SAUDI' device-evidence/window.xml 2>/dev/null && grep -Eq 'تسوق حسب الفئة|Explore categories' device-evidence/window.xml; then
+                adb exec-out screencap -p > device-evidence/home.png
+                exit 0
+              fi
+              sleep 5
+            done
+            adb exec-out screencap -p > device-evidence/home.png
+            adb logcat -d -s AndroidRuntime ReactNativeJS > device-evidence/runtime.log
+            echo 'Marketplace UI not rendered on Android; inspect screenshot and logs.'
+            exit 1
+      - name: Upload emulator rendering evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-saudi-android-rendering-evidence
+          path: device-evidence/
+          if-no-files-found: warn
           retention-days: 10
