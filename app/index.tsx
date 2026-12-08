@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
-import SaudiShop from "@/components/saudi/SaudiPremiumShop";
-import { ActivityIndicator, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { Suspense, lazy, useEffect, useState } from "react";
+import type { ErrorBoundaryProps } from "expo-router";
+const SaudiShop = lazy(() => import("@/components/saudi/SaudiPremiumShop"));
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 
 
 type Lang = "ar" | "en";
@@ -56,6 +57,21 @@ const strings = {
   }
 } as const;
 
+function Recovery({retry,loading=false}:{retry?:()=>void;loading?:boolean}) {
+  const [linkError,setLinkError]=useState(false);
+  return <View style={{flex:1,backgroundColor:"#FBF7EE",justifyContent:"center",padding:24,gap:18}}>
+    <StatusBar barStyle="light-content" backgroundColor="#054634"/>
+    <Text accessibilityRole="header" style={{fontSize:30,fontWeight:"900",color:"#063F32"}}>GO SAUDI</Text>
+    <Text style={{fontSize:16,color:"#103D31"}}>{loading?"Loading marketplace · جار التحميل":"The marketplace could not load. Please retry or open the web version. · تعذر تحميل السوق"}</Text>
+    {loading?<ActivityIndicator color="#063F32"/>:null}
+    {retry?<Pressable accessibilityRole="button" onPress={retry} style={{padding:16,backgroundColor:"#063F32",borderRadius:12}}><Text style={{color:"#fff",fontWeight:"bold"}}>Retry · إعادة المحاولة</Text></Pressable>:null}
+    <Pressable accessibilityRole="button" onPress={()=>{setLinkError(false);Linking.openURL("https://go-saudi-prelaunch.onrender.com/").catch(()=>setLinkError(true));}} style={{padding:16,borderWidth:1,borderColor:"#063F32",borderRadius:12}}><Text style={{color:"#063F32",fontWeight:"bold"}}>Open web marketplace · فتح الموقع</Text></Pressable>
+    {linkError?<Text accessibilityRole="alert" style={{color:"#103D31"}}>Could not open browser. Visit go-saudi-prelaunch.onrender.com</Text>:null}
+  </View>;
+}
+export function ErrorBoundary({retry}:ErrorBoundaryProps) {
+  return <Recovery retry={()=>{void retry();}}/>;
+}
 export default function GoSaudiPreview() {
   const [lang,setLang] = useState<Lang>("ar");
   const [screen,setScreen] = useState<"shop"|"seller">("shop");
@@ -105,7 +121,7 @@ export default function GoSaudiPreview() {
     <View style={styles.page}>
       <StatusBar barStyle="light-content" backgroundColor="#054634"/>
       {screen==="shop"?(
-        <SaudiShop lang={lang} setLang={setLang} origin={saudiOrigin} onSell={()=>setScreen("seller")}/>
+        <Suspense fallback={<Recovery loading/>}><SaudiShop lang={lang} setLang={setLang} origin={saudiOrigin} onSell={()=>setScreen("seller")}/></Suspense>
       ):<>
       <View style={{backgroundColor:"#064b3a",paddingHorizontal:20,paddingTop:14,paddingBottom:9}}>
         <Pressable onPress={()=>setScreen("shop")} accessibilityRole="button">
