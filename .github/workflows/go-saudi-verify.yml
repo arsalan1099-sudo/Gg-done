@@ -40,7 +40,7 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE anon NOLOGIN;
           CREATE ROLE authenticated NOLOGIN;
-          CREATE ROLE go_saudi_app NOLOGIN;
+          CREATE ROLE go_saudi_app LOGIN PASSWORD 'saudi_ci_runtime_only';
           GRANT USAGE ON SCHEMA public TO go_saudi_app;
           SQL
       - run: npm run db:saudi:migrate
@@ -147,7 +147,9 @@ jobs:
           export APP_PUBLIC_URL="https://go-saudi-ci.example"
           export NODE_ENV="production"
           export PORT=5011
-          node server_dist/saudiServer.mjs > /tmp/go-saudi-boot.log 2>&1 &
+          # Only this disposable CI database uses this test credential.
+          export DATABASE_URL="postgresql://go_saudi_app:saudi_ci_runtime_only@localhost:5432/go_saudi_ci"
+          npm run render:start > /tmp/go-saudi-boot.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           ready=0
