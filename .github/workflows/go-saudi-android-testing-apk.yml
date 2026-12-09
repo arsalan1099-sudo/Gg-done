@@ -5,6 +5,7 @@ on:
     branches: [go-saudi, fix/go-saudi-production-readiness]
     paths:
       - .github/workflows/go-saudi-android-testing-apk.yml
+      - scripts/go-saudi-emulator-smoke.sh
       - app/**
       - components/saudi/**
       - assets/**
@@ -125,6 +126,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - name: Checkout Go Saudi review branch
+        uses: actions/checkout@v4
+      - name: Syntax-check emulator smoke script
+        run: bash -n scripts/go-saudi-emulator-smoke.sh
       - name: Retrieve verified test APK
         uses: actions/download-artifact@v4
         with:
@@ -149,24 +154,7 @@ jobs:
           target: google_apis
           disable-animations: true
           disable-linux-hw-accel: false
-          script: |
-            set -eu
-            mkdir -p device-evidence
-            adb install -r dist/go-saudi-prelaunch-test.apk
-            adb shell am start -W -n com.aasaa.gosaudi/.MainActivity
-            for i in $(seq 1 12); do
-              adb shell uiautomator dump /sdcard/go-saudi-window.xml >/dev/null || true
-              adb pull /sdcard/go-saudi-window.xml device-evidence/window.xml >/dev/null 2>&1 || true
-              if grep -q 'GO SAUDI' device-evidence/window.xml 2>/dev/null && grep -Eq 'تسوق حسب الفئة|Explore categories' device-evidence/window.xml; then
-                adb exec-out screencap -p > device-evidence/home.png
-                exit 0
-              fi
-              sleep 5
-            done
-            adb exec-out screencap -p > device-evidence/home.png
-            adb logcat -d -s AndroidRuntime ReactNativeJS > device-evidence/runtime.log
-            echo 'Marketplace UI not rendered on Android; inspect screenshot and logs.'
-            exit 1
+          script: bash scripts/go-saudi-emulator-smoke.sh
       - name: Upload emulator rendering evidence
         if: always()
         uses: actions/upload-artifact@v4
