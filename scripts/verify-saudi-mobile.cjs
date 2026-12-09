@@ -42,4 +42,6 @@ if(!layout.includes('<Stack.Screen name="privacy" />')||
 if(!/Go Saudi/.test(nativePrivacy)||!/PRELAUNCH/.test(nativePrivacy)||
    /Go Bharat|Aadhaar|DPDP Act|gobharatservice/i.test(nativePrivacy))
   fail("Saudi privacy notice has inherited India content or missing prelaunch disclosure");
+if(!shop.includes('Linking.openURL("https://go-saudi-prelaunch.onrender.com/saudi-admin")')||!shop.includes("Owner / Admin login"))
+  fail("Owner admin entry must use the dedicated Saudi HTTPS login portal");
 console.log("[SAUDI_MOBILE] Config, route isolation and privacy disclosure pass. Store publication remains gated.");

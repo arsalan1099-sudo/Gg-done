@@ -2,9 +2,10 @@ name: Go Saudi - Installable Android Test APK (no Play upload)
 
 on:
   pull_request:
-    branches: [go-saudi]
+    branches: [go-saudi, fix/go-saudi-production-readiness]
     paths:
       - .github/workflows/go-saudi-android-testing-apk.yml
+      - scripts/go-saudi-emulator-smoke.sh
       - app/**
       - components/saudi/**
       - assets/**
@@ -118,4 +119,47 @@ jobs:
             dist/go-saudi-prelaunch-test.apk
             dist/go-saudi-prelaunch-test.apk.sha256
           if-no-files-found: error
+          retention-days: 10
+
+  android-rendering-test:
+    needs: native-test-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout Go Saudi review branch
+        uses: actions/checkout@v4
+      - name: Syntax-check emulator smoke script
+        run: bash -n scripts/go-saudi-emulator-smoke.sh
+      - name: Retrieve verified test APK
+        uses: actions/download-artifact@v4
+        with:
+          name: go-saudi-prelaunch-test-apk
+          path: dist
+      - name: Verify APK checksum before running
+        run: sha256sum -c dist/go-saudi-prelaunch-test.apk.sha256
+      - name: Enable Android emulator hardware acceleration on hosted runner
+        run: |
+          test -c /dev/kvm || { echo "::error::Hosted runner lacks KVM hardware support"; exit 1; }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          test -r /dev/kvm && test -w /dev/kvm
+          # The emulator runner action installs the emulator before starting it.
+      - name: Launch installed APK on Android emulator and verify marketplace UI
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          disable-linux-hw-accel: false
+          script: bash scripts/go-saudi-emulator-smoke.sh
+      - name: Upload emulator rendering evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-saudi-android-rendering-evidence
+          path: device-evidence/
+          if-no-files-found: warn
           retention-days: 10

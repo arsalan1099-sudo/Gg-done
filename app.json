@@ -2,7 +2,8 @@
   "expo": {
     "name": "Go Saudi",
     "slug": "go-saudi",
-    "version": "0.2.2",
+    "owner": "arsalan109",
+    "version": "0.2.7",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "gosaudi",
@@ -51,7 +52,7 @@
     },
     "android": {
       "package": "com.aasaa.gosaudi",
-      "versionCode": 4,
+      "versionCode": 9,
       "adaptiveIcon": {
         "backgroundColor": "#063F32",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -108,6 +109,9 @@
       "reactCompiler": true
     },
     "extra": {
+      "eas": {
+        "projectId": "4842e1c3-5f5a-4869-98a3-d037b3547532"
+      },
       "market": {
         "country": "SA",
         "currency": "SAR",
