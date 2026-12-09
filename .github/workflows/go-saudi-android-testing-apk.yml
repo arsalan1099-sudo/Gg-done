@@ -140,7 +140,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sudo udevadm settle
           test -r /dev/kvm && test -w /dev/kvm
-          "$ANDROID_HOME/emulator/emulator" -accel-check
+          # The emulator runner action installs the emulator before starting it.
       - name: Launch installed APK on Android emulator and verify marketplace UI
         uses: reactivecircus/android-emulator-runner@v2
         with:
