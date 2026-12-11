@@ -1,4 +1,4 @@
-name: Go Bharat iOS TestFlight Build
+name: Go Saudi iOS TestFlight Build
 on:
   workflow_dispatch:
 
@@ -6,13 +6,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: go-bharat-ios-release
+  group: go-saudi-ios-release
   cancel-in-progress: false
 
 jobs:
   ios-build:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      EXPO_PUBLIC_SAUDI_API_URL: ${{ vars.GO_SAUDI_API_URL }}
+      EXPO_PUBLIC_SAUDI_STAGE: PRELAUNCH
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,13 +34,19 @@ jobs:
             echo "::error::Missing EXPO_TOKEN repository secret. Create a token at expo.dev and add it in GitHub Settings > Secrets and variables > Actions."
             exit 1
           fi
+      - name: Validate production release prerequisites
+        env:
+          EAS_BUILD_PROFILE: production
+        run: npm run eas-build-post-install
       - name: Set up Expo and EAS
         uses: expo/expo-github-action@v8
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
       - name: Validate Expo configuration
-        run: npx expo config --type public --json > /tmp/expo-config.json
+        run: |
+          npx expo config --type public --json > /tmp/expo-config.json
+          node -e 'const c = require("/tmp/expo-config.json"); if (c.ios?.bundleIdentifier !== "com.aasaa.gosaudi") { console.error("Unexpected iOS bundle identifier; refusing to build."); process.exit(1); }'
       - name: Build signed iOS IPA with EAS
         id: ios_build
         run: eas build --platform ios --profile production --non-interactive --wait
@@ -47,4 +56,4 @@ jobs:
           echo "### iOS build failed" >> "$GITHUB_STEP_SUMMARY"
           echo "If logs mention **Distribution Certificate is not validated** or **Credentials are not set up**, Apple signing must be initialized interactively once." >> "$GITHUB_STEP_SUMMARY"
           echo "On a trusted computer with the repo: \`npx eas-cli login\` then \`npx eas-cli credentials --platform ios\`." >> "$GITHUB_STEP_SUMMARY"
-          echo "Select production credentials, sign into Apple when prompted, and create/validate the distribution certificate and provisioning profile for com.gobharat. Then rerun this workflow." >> "$GITHUB_STEP_SUMMARY"
+          echo "Select production credentials, sign into Apple when prompted, and create/validate the distribution certificate and provisioning profile for com.aasaa.gosaudi. Then rerun this workflow." >> "$GITHUB_STEP_SUMMARY"

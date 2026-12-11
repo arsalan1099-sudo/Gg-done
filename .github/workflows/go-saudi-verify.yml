@@ -2,12 +2,33 @@ name: Go Saudi - Secure Preview Release Verification
 
 on:
   push:
-    branches: [go-saudi]
+    branches: [go-saudi, fix/go-saudi-pr9-isolated-20261212]
   pull_request:
     branches: [go-saudi, fix/go-saudi-production-readiness]
   workflow_dispatch:
 
 jobs:
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Audit locked production dependencies
+        run: npm audit --omit=dev --audit-level=high --json > dependency-audit.json
+      - name: Upload audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-saudi-production-dependency-audit
+          path: dependency-audit.json
+          if-no-files-found: error
+
   vendor-pilot:
     runs-on: ubuntu-latest
     timeout-minutes: 20

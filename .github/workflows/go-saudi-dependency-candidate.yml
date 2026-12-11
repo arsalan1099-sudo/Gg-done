@@ -1,0 +1,35 @@
+name: Go Saudi - compatible dependency remediation candidate
+on:
+  push:
+    branches: [fix/go-saudi-pr9-isolated-20261212]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Propose compatible lockfile updates (no force, no scripts)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit-evidence
+          npm audit --omit=dev --json > audit-evidence/before.json || true
+          npm audit fix --package-lock-only --ignore-scripts --omit=dev --json > audit-evidence/fix.json || true
+          npm audit --omit=dev --json > audit-evidence/after.json || true
+          git diff -- package.json package-lock.json > audit-evidence/dependency-update.patch
+          cp package.json package-lock.json audit-evidence/
+          node -e 'for(const name of ["before","after"]){const a=require("./audit-evidence/"+name+".json");if(a.error||!a.metadata?.vulnerabilities)throw Error("Incomplete audit: "+name);console.log(name,a.metadata.vulnerabilities)}'
+      - name: Save candidate for human review (never pushes or deploys)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-saudi-compatible-dependency-candidate
+          path: audit-evidence/
+          if-no-files-found: error
