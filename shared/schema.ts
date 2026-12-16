@@ -407,6 +407,7 @@ export const vendorMemberships = pgTable("vendor_memberships", {
 ]);
 
 export const transactions = pgTable("transactions", {
+  phonepeDraft: jsonb("phonepe_draft").$type<{ order: typeof orders.$inferInsert; items: (typeof orderItems.$inferInsert)[] }>(),
   id: varchar("id", { length: 64 }).primaryKey(),
   orderId: varchar("order_id", { length: 64 }),
   razorpayOrderId: varchar("razorpay_order_id", { length: 64 }),

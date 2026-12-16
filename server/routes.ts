@@ -3,7 +3,7 @@ import OpenAI, { toFile } from "openai";
 import { Buffer } from "node:buffer";
 import { isRazorpayConfigured, getRazorpayKeyId, createRazorpayOrder, verifyRazorpaySignature, fetchRazorpayPayment, refundRazorpayPayment } from "./razorpayClient";
 import { createPayout, getConfiguredPayoutProvider, verifyPayoutWebhookSignature, type PayoutMethod } from "./payoutClient";
-import { isPhonePeConfigured, createPhonePeOrder, fetchPhonePeStatus, verifyPhonePeCallbackChecksum } from "./phonePeClient";
+import { registerPhonePe } from "./phonePeRoutes";
 import { storage } from "./storage";
 import { db } from "./db";
 import { cache, CACHE_TTL } from "./cache";
@@ -4599,211 +4599,12 @@ rzp.open();
     }
   });
 
-  // ── PhonePe Payment Routes ────────────────────────────────────────────────────
-  // Helper: return a trusted canonical server base URL.
-  // Prefers env-configured domain (set by Replit infra) over the Host request header,
-  // which can be spoofed or wrong behind reverse proxies/custom domains.
-  function getServerBaseUrl(req: Request): string {
-    if (process.env.APP_PUBLIC_URL) {
-      try {
-        return new URL(process.env.APP_PUBLIC_URL).origin;
-      } catch {}
-    }
-    if (process.env.REPLIT_DEV_DOMAIN) return `https://${process.env.REPLIT_DEV_DOMAIN}`;
-    if (process.env.REPLIT_DOMAINS) {
-      const domain = process.env.REPLIT_DOMAINS.split(",")[0].trim();
-      if (domain) return `https://${domain}`;
-    }
-    const proto = (req.headers["x-forwarded-proto"] as string) || "https";
-    const host = req.headers.host;
-    if (!host) throw new Error("Unable to determine public server host");
-    return `${proto}://${host}`;
-  }
-
-  app.post("/api/payments/phonepe-initiate", async (req, res) => {
-    try {
-      const { amount, orderId } = req.body;
-      if (!amount || amount <= 0) {
-        return res.status(400).json({ error: "Invalid amount" });
-      }
-      if (!isPhonePeConfigured()) {
-        return res.status(503).json({ error: "PhonePe payment is not configured" });
-      }
-      const txnId = `PP_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
-      const baseUrl = getServerBaseUrl(req);
-      const canonicalHost = new URL(baseUrl).host;
-      // returnUrl is the app page to redirect back to after payment (supplied by the web client)
-      const rawReturnUrl = String(req.body.returnUrl || "");
-      let appReturnUrl = "";
-      try {
-        const parsedReturn = new URL(rawReturnUrl);
-        if (parsedReturn.host === canonicalHost) {
-          appReturnUrl = parsedReturn.toString().replace(/[<>"']/g, "");
-        }
-      } catch { /* no returnUrl provided */ }
-      const phonePeReturnUrl = `${baseUrl}/api/payments/phonepe-return?transactionId=${txnId}${appReturnUrl ? `&returnUrl=${encodeURIComponent(appReturnUrl)}` : ""}`;
-      const redirectUrl = phonePeReturnUrl;
-      const callbackUrl = `${baseUrl}/api/payments/phonepe-callback`;
-
-      const result = await createPhonePeOrder(amount, txnId, redirectUrl, callbackUrl);
-      if (result.success && result.paymentUrl) {
-        await db.insert(transactions).values({
-          id: txnId,
-          orderId: orderId || "",
-          amount,
-          status: "pending",
-          method: "phonepe",
-          gatewayTransactionId: txnId,
-        });
-        res.json({ redirectUrl: result.paymentUrl, transactionId: txnId });
-      } else {
-        res.status(500).json({ error: result.error || "Failed to initiate PhonePe payment" });
-      }
-    } catch (error: any) {
-      console.error("PhonePe initiate error:", error.message);
-      res.status(500).json({ error: error.message || "Failed to initiate PhonePe payment" });
-    }
-  });
-
-  app.get("/api/payments/phonepe-status/:transactionId", async (req, res) => {
-    try {
-      const { transactionId } = req.params;
-      const localTx = await db.select()
-        .from(transactions)
-        .where(and(eq(transactions.id, transactionId), eq(transactions.status, "completed")))
-        .limit(1);
-      if (localTx.length > 0) {
-        return res.json({ status: "paid", source: "db" });
-      }
-      const result = await fetchPhonePeStatus(transactionId);
-      if (result.success) {
-        if (result.status === "paid") {
-          await db.update(transactions)
-            .set({ status: "completed" })
-            .where(eq(transactions.id, transactionId));
-        } else if (result.status === "failed") {
-          await db.update(transactions)
-            .set({ status: "failed" })
-            .where(eq(transactions.id, transactionId));
-        }
-        res.json({ status: result.status || "pending" });
-      } else {
-        res.json({ status: "pending" });
-      }
-    } catch (error: any) {
-      res.status(500).json({ error: error.message || "Failed to check PhonePe status" });
-    }
-  });
-
-  app.get("/api/payments/phonepe-return", async (req, res) => {
-    const transactionId = String(req.query.transactionId || "").replace(/[^a-zA-Z0-9_]/g, "");
-    const rawReturnUrl = String(req.query.returnUrl || "");
-    const baseUrl = getServerBaseUrl(req);
-    const canonicalHost = new URL(baseUrl).host;
-
-    let status: "paid" | "pending" | "failed" = "pending";
-    try {
-      const result = await fetchPhonePeStatus(transactionId);
-      if (result.success && result.status) status = result.status;
-      if (status === "paid") {
-        await db.update(transactions)
-          .set({ status: "completed" })
-          .where(eq(transactions.id, transactionId));
-      }
-    } catch {}
-
-    // Validate returnUrl to same canonical host only
-    let appReturnUrl = "";
-    try {
-      const parsed = new URL(rawReturnUrl);
-      if (parsed.host === canonicalHost) {
-        appReturnUrl = parsed.toString().replace(/[<>"']/g, "");
-      }
-    } catch {
-      if (rawReturnUrl.startsWith("/")) {
-        appReturnUrl = rawReturnUrl.replace(/[<>"']/g, "");
-      }
-    }
-
-    const paymentStatusParam = status === "paid" ? "success" : status === "failed" ? "failed" : "pending";
-
-    res.send(`<!DOCTYPE html>
-<html><head><title>Payment Status</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body{font-family:-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;text-align:center}.c{padding:40px}.spinner{width:40px;height:40px;border:4px solid #e2e8f0;border-top:4px solid #5F259F;border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 20px}@keyframes spin{to{transform:rotate(360deg)}}h2{color:#1e293b;margin:0 0 8px}p{color:#64748b;margin:0}.success{color:#16a34a}.error{color:#dc2626}</style>
-</head><body><div class="c" id="content">
-<div class="spinner"></div><h2>Confirming Payment...</h2><p>Please wait</p>
-</div>
-<script>
-var status="${paymentStatusParam}";
-var txnId="${transactionId}";
-var appReturnUrl=${JSON.stringify(appReturnUrl)};
-var d=document.getElementById("content");
-if(status==="success"){
-  d.innerHTML='<div style="font-size:64px">\\u2705</div><h2 class="success">Payment Successful!</h2><p>Returning to app...</p>';
-}else if(status==="failed"){
-  d.innerHTML='<div style="font-size:64px">\\u274C</div><h2 class="error">Payment Failed</h2><p>Returning to app...</p>';
-}else{
-  d.innerHTML='<div style="font-size:64px">\\uD83D\\uDD04</div><h2>Payment Processing</h2><p>Returning to app...</p>';
-}
-setTimeout(function(){
-  var dest=appReturnUrl||document.referrer||"${baseUrl}";
-  try{
-    var u=new URL(dest);
-    u.searchParams.set("phonepe_transaction_id",txnId);
-    u.searchParams.set("payment_status",status);
-    window.location.href=u.toString();
-  }catch(e){window.history.back();}
-},1500);
-</script></body></html>`);
-  });
-
-  app.post("/api/payments/phonepe-callback", async (req, res) => {
-    try {
-      const { response: encodedResponse } = req.body;
-      const xVerify = req.header("X-VERIFY");
-
-      // Fail-closed: both the payload and the checksum header are mandatory.
-      // Requests that omit X-VERIFY must be rejected — accepting them would allow
-      // anyone to forge a callback and mark transactions as paid without credentials.
-      if (!encodedResponse) {
-        return res.status(400).json({ error: "Missing response payload" });
-      }
-      if (!xVerify) {
-        console.error("PhonePe callback: missing X-VERIFY header — request rejected");
-        return res.status(401).json({ error: "Missing X-VERIFY header" });
-      }
-      if (!verifyPhonePeCallbackChecksum(encodedResponse, xVerify)) {
-        console.error("PhonePe callback: invalid checksum — request rejected");
-        return res.status(401).json({ error: "Invalid checksum" });
-      }
-
-      const decoded = JSON.parse(Buffer.from(encodedResponse, "base64").toString("utf-8")) as any;
-      const txnState = decoded?.data?.state || decoded?.code || "";
-      const transactionId = String(decoded?.data?.merchantTransactionId || "").replace(/[^a-zA-Z0-9_]/g, "");
-      if (transactionId) {
-        if (txnState === "COMPLETED") {
-          await db.update(transactions)
-            .set({ status: "completed" })
-            .where(eq(transactions.id, transactionId));
-        } else if (txnState === "FAILED") {
-          await db.update(transactions)
-            .set({ status: "failed" })
-            .where(eq(transactions.id, transactionId));
-        }
-      }
-      res.json({ success: true });
-    } catch (error: any) {
-      console.error("PhonePe callback error:", error.message);
-      res.status(500).json({ error: "Callback processing failed" });
-    }
-  });
-  // ── End PhonePe Routes ────────────────────────────────────────────────────────
+  registerPhonePe(app);
 
   app.get("/api/payments/transactions", requireAuth, requireRole("SUPER_ADMIN", "FRANCHISE"), async (_req, res) => {
     try {
       const allTransactions = await db.select().from(transactions).orderBy(desc(transactions.createdAt)).limit(100);
-      res.json({ transactions: allTransactions });
+      res.json({ transactions: allTransactions.map(({ phonepeDraft, ...summary }) => summary) });
     } catch (error: any) {
       res.status(500).json({ error: error.message || "Failed to fetch transactions" });
     }
@@ -5620,7 +5421,7 @@ setTimeout(function(){
       const finalPaymentMethod = ALLOWED_PAYMENT_METHODS.includes(paymentMethod) ? paymentMethod : null;
       // Derive customerId from the authenticated JWT — never trust the client-supplied value
       const customerId: string = req.user.id || req.user.phone?.replace(/\D/g, "").slice(-10) || "";
-      if (!id || !customerId || !vendorId || !vendorName || !deliveryAddress) {
+      if (!id || String(id).startsWith("ORDPP") || !customerId || !vendorId || !vendorName || !deliveryAddress) {
         return res.status(400).json({ error: "Missing required order fields" });
       }
       const insertedOrder = await db.insert(ordersTable).values({
