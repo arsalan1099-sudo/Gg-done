@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import * as WebBrowser from "expo-web-browser";
 import Colors from "@/constants/colors";
+import { mapServerOrder } from "@/lib/orderMapper";
 import { useApp } from "@/lib/store";
 import { apiRequest, getApiUrl } from "@/lib/query-client";
 
@@ -53,42 +54,15 @@ const PAYMENT_METHODS: {
   desc: string;
 }[] = [
   { id: "vendor_qr", label: "Pay by Scanning Vendor QR", icon: "qr-code", color: "#0F766E", desc: "Scan the vendor's UPI QR and pay directly" },
+  { id: "phonepe", label: "PhonePe", icon: "phone-portrait", color: "#5F259F", desc: "UPI, cards and net banking" },
   { id: "wallet", label: "Wallet", icon: "wallet", color: "#10B981", desc: "Pay from Go Bharat Wallet" },
   { id: "coins", label: "Go Bharat Coins", icon: "diamond", color: "#D97706", desc: "Pay with your earned coins" },
   { id: "cod", label: "Cash on Delivery", icon: "cash", color: "#F59E0B", desc: "Pay when delivered" },
 ];
 
 export default function PaymentScreen() {
-  const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{
-    amount: string;
-    itemCount: string;
-    vendorName: string;
-    orderId: string;
-    address: string;
-    deliveryNote: string;
-    deliverySpeed: string;
-    seatInfo: string;
-    codEnabled: string;
-    payment_status: string;          // web: set by Razorpay or PhonePe checkout redirect
-    razorpay_order_id: string;       // web: set by Razorpay checkout redirect
-    phonepe_transaction_id: string;  // web: set by PhonePe return page redirect
-    vendorId: string;
-  }>();
-
-  const { walletBalance, deductWallet, placeOrder, cart, addresses, user, coinBalance, redeemCoins, liveVendors } = useApp();
-
-  const cartVendorId = params.vendorId || cart[0]?.vendorId || "";
-  const cartVendor = liveVendors.find((v) => v.id === cartVendorId);
-  const vendorQrAvailable = !!cartVendor?.hasPaymentQr || !!cartVendor?.upiId;
-  // If vendor has a UPI ID, generate QR dynamically — no file upload needed.
-  // Otherwise fall back to the stored QR image (legacy).
-  const vendorQrImageUri = cartVendor?.upiId
-    ? `https://quickchart.io/qr?text=${encodeURIComponent(`upi://pay?pa=${cartVendor.upiId}&pn=${encodeURIComponent(cartVendor.name)}&cu=INR`)}&size=300&margin=2`
-    : vendorQrAvailable
-      ? `${getApiUrl()}/api/vendors/${cartVendorId}/payment-qr`
-      : "";
-
+  const { initialized, user } = useApp();
+  if (!initialized) return <ActivityIndicator />;
   const isGuest = user?.phone === "guest" || user?.phone === "" || !user?.phone;
 
   if (isGuest) {
@@ -107,8 +81,52 @@ export default function PaymentScreen() {
     );
   }
 
+  return <Checkout />;
+}
+
+function Checkout() {
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{
+    discounted: string;
+    amount: string;
+    itemCount: string;
+    vendorName: string;
+    orderId: string;
+    address: string;
+    deliveryNote: string;
+    deliverySpeed: string;
+    seatInfo: string;
+    codEnabled: string;
+    payment_status: string;          // web: set by Razorpay or PhonePe checkout redirect
+    razorpay_order_id: string;       // web: set by Razorpay checkout redirect
+    phonepe_transaction_id: string;  // web: set by PhonePe return page redirect
+    vendorId: string;
+  }>();
+
+  const { acceptPaidOrder, customerPinCode, walletBalance, deductWallet, placeOrder, cart, addresses, user, coinBalance, redeemCoins, liveVendors } = useApp();
+
+  const cartVendorId = params.vendorId || cart[0]?.vendorId || "";
+  const cartVendor = liveVendors.find((v) => v.id === cartVendorId);
+  const vendorQrAvailable = !!cartVendor?.hasPaymentQr || !!cartVendor?.upiId;
+  // If vendor has a UPI ID, generate QR dynamically — no file upload needed.
+  // Otherwise fall back to the stored QR image (legacy).
+  const vendorQrImageUri = cartVendor?.upiId
+    ? `https://quickchart.io/qr?text=${encodeURIComponent(`upi://pay?pa=${cartVendor.upiId}&pn=${encodeURIComponent(cartVendor.name)}&cu=INR`)}&size=300&margin=2`
+    : vendorQrAvailable
+      ? `${getApiUrl()}/api/vendors/${cartVendorId}/payment-qr`
+      : "";
+
+  const [enabled, setEnabled] = useState(false);
+  const [checking, setChecking] = useState(params.phonepe_transaction_id || "");
+  const [checkError, setCheckError] = useState("");
+  useEffect(() => {
+    apiRequest("GET", "/api/payments/phonepe-config").then(r => r.json())
+      .then(data => setEnabled(data.enabled === true)).catch(() => {});
+  }, []);
   const isCodAllowed = params.codEnabled === "true";
   const availablePaymentMethods = PAYMENT_METHODS.filter((m) => {
+    if (m.id === "phonepe") return enabled && !params.orderId && !params.seatInfo &&
+      params.discounted !== "true" && cart.length > 0 && cart.every(c => c.vendorId === cartVendorId);
     if (m.id === "cod" && !isCodAllowed) return false;
     if (m.id === "vendor_qr" && !vendorQrAvailable) return false;
     return true;
@@ -126,7 +144,7 @@ export default function PaymentScreen() {
   const topPadding = Platform.OS === "web" ? 67 : insets.top;
   const bottomPadding = Platform.OS === "web" ? 34 : insets.bottom;
 
-  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>(vendorQrAvailable ? "vendor_qr" : "upi");
+  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod | null>(vendorQrAvailable ? "vendor_qr" : null);
   const [vendorQrConfirming, setVendorQrConfirming] = useState(false);
   const [upiId, setUpiId] = useState("");
   const [selectedUpiApp, setSelectedUpiApp] = useState<string | null>(null);
@@ -143,7 +161,7 @@ export default function PaymentScreen() {
   const pendingPhonePeTransactionId = useRef<string | null>(null);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
   const pollCountRef = useRef(0);
-  const ppPollCountRef = useRef(0);
+  const ppBusy = useRef(false);
 
   const pollRazorpayStatus = useCallback(async (razorpayOrderId: string) => {
     const MAX_ATTEMPTS = 6;
@@ -168,35 +186,37 @@ export default function PaymentScreen() {
     return false;
   }, []);
 
-  const pollPhonePeStatus = useCallback(async (transactionId: string) => {
-    const MAX_ATTEMPTS = 6;
-    for (let i = 0; i < MAX_ATTEMPTS; i++) {
-      try {
-        await new Promise((resolve) => setTimeout(resolve, i === 0 ? 1000 : 2000));
-        const statusRes = await apiRequest("GET", `/api/payments/phonepe-status/${transactionId}`);
-        const statusData = await statusRes.json();
-        if (statusData.status === "paid") {
-          pendingPhonePeTransactionId.current = null;
-          ppPollCountRef.current = 0;
-          setProcessing(false);
-          showSuccessAnimation();
-          setTimeout(() => completeOrder(), 2000);
-          return true;
-        }
-        if (statusData.status === "failed") {
-          pendingPhonePeTransactionId.current = null;
-          ppPollCountRef.current = 0;
-          setProcessing(false);
-          setPaymentError("Payment failed. Please try another method.");
-          return false;
-        }
-      } catch {}
+  const pollPhonePeStatus = useCallback(async (id: string) => {
+    if (ppBusy.current) return;
+    ppBusy.current = true;
+    setChecking(id);
+    setCheckError("");
+    setProcessing(true);
+    try {
+      for (const wait of [0, 3000, 5000, 7000, 10000]) {
+        if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+        try {
+          const response = await apiRequest("GET", "/api/payments/phonepe-status/" + encodeURIComponent(id));
+          const data = await response.json();
+          if (data.status === "paid" && data.order?.id) {
+            pendingPhonePeTransactionId.current = null;
+            acceptPaidOrder(mapServerOrder(data.order));
+            router.replace(("/order/" + data.order.id) as any);
+            return;
+          }
+          if (data.status === "failed") {
+            pendingPhonePeTransactionId.current = null;
+            setCheckError("PhonePe payment failed. Return to your cart to try again.");
+            return;
+          }
+        } catch { /* keep the payment reference available for a manual recheck */ }
+      }
+      setCheckError("Payment unconfirmed. Check again before making another payment.");
+    } finally {
+      ppBusy.current = false;
+      setProcessing(false);
     }
-    pendingPhonePeTransactionId.current = null;
-    ppPollCountRef.current = 0;
-    setProcessing(false);
-    return false;
-  }, []);
+  }, [acceptPaidOrder]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", async (nextState: AppStateStatus) => {
@@ -225,25 +245,7 @@ export default function PaymentScreen() {
           }
         }
         if (pendingPhonePeTransactionId.current) {
-          const txnId = pendingPhonePeTransactionId.current;
-          ppPollCountRef.current += 1;
-          if (ppPollCountRef.current > 3) {
-            pendingPhonePeTransactionId.current = null;
-            setProcessing(false);
-            Alert.alert("Payment Check", "Please try paying again or contact support if amount was deducted.");
-            return;
-          }
-          const paid = await pollPhonePeStatus(txnId);
-          if (!paid) {
-            Alert.alert(
-              "Payment Pending",
-              "We could not confirm your PhonePe payment yet. If money was deducted, it will be auto-credited within 48 hours. Try again?",
-              [
-                { text: "Retry", onPress: () => { pendingPhonePeTransactionId.current = txnId; setProcessing(true); pollPhonePeStatus(txnId); } },
-                { text: "Cancel", style: "cancel", onPress: () => setProcessing(false) },
-              ]
-            );
-          }
+          await pollPhonePeStatus(pendingPhonePeTransactionId.current);
         }
       }
     });
@@ -270,24 +272,9 @@ export default function PaymentScreen() {
       } catch {}
     };
 
-    // Handle PhonePe return
     if (phonePeTransactionId) {
       webReturnHandledRef.current = true;
-      cleanUrl();
-      if (paymentStatus === "failed") {
-        setPaymentError("Payment failed. Please try another method.");
-      } else if (paymentStatus === "cancelled") {
-        setPaymentError("Payment was cancelled. Please try again.");
-      } else {
-        setProcessing(true);
-        setPaymentError(null);
-        pollPhonePeStatus(phonePeTransactionId).then((paid) => {
-          if (!paid) {
-            setProcessing(false);
-            setPaymentError("Payment could not be confirmed. If amount was deducted, it will be refunded within 48 hours.");
-          }
-        });
-      }
+      void pollPhonePeStatus(phonePeTransactionId);
       return;
     }
 
@@ -431,21 +418,11 @@ export default function PaymentScreen() {
   const handlePhonePePayment = async () => {
     setProcessing(true);
     setPaymentError(null);
-    ppPollCountRef.current = 0;
     try {
-      const returnUrlForServer = Platform.OS === "web" ? (() => {
-        try {
-          const u = new URL(window.location.href);
-          u.searchParams.delete("payment_status");
-          u.searchParams.delete("phonepe_transaction_id");
-          return u.toString();
-        } catch { return ""; }
-      })() : "";
-
       const response = await apiRequest("POST", "/api/payments/phonepe-initiate", {
-        amount,
-        orderId: orderId || `ORD_${Date.now()}`,
-        returnUrl: returnUrlForServer,
+        amount, address: deliveryAddress, speed: deliverySpeed, note: deliveryNote,
+        pin: customerPinCode || "", customerName: user?.name, web: Platform.OS === "web",
+        items: cart.map(c => ({ id: c.product.id, quantity: c.quantity })),
       });
       const data = await response.json();
       if (!data.redirectUrl || !data.transactionId) {
@@ -454,52 +431,24 @@ export default function PaymentScreen() {
 
       if (Platform.OS === "web") {
         // Median Android WebView: full-page navigation, same as Razorpay pattern.
-        // The server already embedded our returnUrl in the phonepe-return redirect endpoint.
-        // Navigate to PhonePe hosted page — it will redirect back to phonepe-return, which
-        // then redirects back to this payment screen with phonepe_transaction_id + payment_status.
-        window.location.href = data.redirectUrl;
+        window.location.assign(data.redirectUrl);
         return;
       }
-
       pendingPhonePeTransactionId.current = data.transactionId;
-
-      let result;
+      setChecking(data.transactionId);
       try {
-        result = await WebBrowser.openBrowserAsync(data.redirectUrl, {
-          dismissButtonStyle: "close",
-          showInRecents: true,
-        });
-      } catch (browserErr) {
-        pendingPhonePeTransactionId.current = null;
-        setProcessing(false);
-        return;
-      }
-      try { await WebBrowser.coolDownAsync(); } catch {}
-
-      if (result && result.type === "cancel") {
-        pendingPhonePeTransactionId.current = null;
-        setProcessing(false);
-        return;
-      }
-
-      if (result && result.type === "opened") {
-        return;
-      }
-
-      const paid = await pollPhonePeStatus(data.transactionId);
-      if (!paid) {
-        setProcessing(false);
-      }
+        const result = await WebBrowser.openBrowserAsync(data.redirectUrl);
+        if (result.type === "opened") return;
+      } catch { /* check with the server even if the browser was dismissed */ }
+      await pollPhonePeStatus(data.transactionId);
     } catch (error: any) {
-      pendingPhonePeTransactionId.current = null;
       setProcessing(false);
-      const msg = error?.message || "Payment failed. Please try again.";
-      setPaymentError(msg);
-      Alert.alert("Payment Error", msg);
+      setPaymentError(error?.message || "Could not open PhonePe.");
     }
   };
 
   const handlePayment = () => {
+    if (!availablePaymentMethods.some(m => m.id === selectedMethod)) return;
     if (amount <= 0) {
       Alert.alert("Invalid Amount", "Order amount is invalid.");
       return;
@@ -839,6 +788,18 @@ export default function PaymentScreen() {
     }
   };
 
+  if (checking) return (
+    <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 28, gap: 16, backgroundColor: "#fff" }}>
+      <Text style={{ fontSize: 22, color: "#5F259F", fontWeight: "bold" }}>Go Bharat · PhonePe</Text>
+      {processing && <ActivityIndicator color="#5F259F" />}
+      <Text>{checkError || "Checking payment with PhonePe…"}</Text>
+      <Text selectable>{checking}</Text>
+      {!processing && <Pressable onPress={() => pollPhonePeStatus(checking)}><Text style={{ color: "#5F259F" }}>Check again</Text></Pressable>}
+      <Pressable onPress={() => router.replace("/(customer)/orders" as any)}><Text>My orders</Text></Pressable>
+      <Pressable onPress={() => router.replace("/(customer)/cart" as any)}><Text>Back to cart</Text></Pressable>
+    </View>
+  );
+
   return (
     <View style={styles.container}>
       <LinearGradient colors={["#0B1E3D", "#142F5E"]} style={[styles.header, { paddingTop: topPadding + 12 }]}>
@@ -917,7 +878,7 @@ export default function PaymentScreen() {
         </View>
       </ScrollView>
 
-      {selectedMethod !== "vendor_qr" && (
+      {selectedMethod && selectedMethod !== "vendor_qr" && selectedMethod !== "phonepe" && (
         <View style={[styles.bottomBar, { paddingBottom: bottomPadding + 12 }]}>
           <Pressable onPress={handlePayment} disabled={processing}>
             <LinearGradient

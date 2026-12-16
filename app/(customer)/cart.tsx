@@ -318,6 +318,7 @@ export default function CartScreen() {
         pathname: "/payment" as any,
         params: {
           amount: total.toFixed(0),
+          discounted: discount > 0 ? "true" : "false",
           itemCount: cart.reduce((s, c) => s + c.quantity, 0).toString(),
           vendorName: cart[0]?.vendorName || "Travel Booking",
           address: "E-Ticket - Sent to registered email/phone",
@@ -334,6 +335,7 @@ export default function CartScreen() {
         pathname: "/payment" as any,
         params: {
           amount: total.toFixed(0),
+          discounted: discount > 0 ? "true" : "false",
           itemCount: cart.reduce((s, c) => s + c.quantity, 0).toString(),
           vendorName: cart[0]?.vendorName || travelBookingLabel,
           address: "Booking Confirmation - Sent to email/phone",
@@ -365,6 +367,7 @@ export default function CartScreen() {
         pathname: "/payment" as any,
         params: {
           amount: total.toFixed(0),
+          discounted: discount > 0 ? "true" : "false",
           itemCount: cart.reduce((s, c) => s + c.quantity, 0).toString(),
           vendorName: cart[0]?.vendorName || "Service Provider",
           vendorId: cart[0]?.vendorId || "",
@@ -385,6 +388,7 @@ export default function CartScreen() {
       try { Haptics.selectionAsync(); } catch {}
       const params = {
         amount: total.toFixed(0),
+          discounted: discount > 0 ? "true" : "false",
         itemCount: cart.reduce((s, c) => s + c.quantity, 0).toString(),
         vendorName: cart[0]?.vendorName || "Store",
         vendorId: cart[0]?.vendorId || "",

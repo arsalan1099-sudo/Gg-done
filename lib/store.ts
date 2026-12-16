@@ -67,6 +67,7 @@ export interface AppState {
   removeFromCart: (productId: string) => void;
   updateCartQuantity: (productId: string, quantity: number) => void;
   clearCart: () => void;
+  acceptPaidOrder: (order: Order) => void;
   placeOrder: (address: string, deliveryNote?: string, deliverySpeed?: "express" | "standard" | "scheduled", seatSelections?: Record<string, { label: string; class?: string }>, paidTotal?: number, paymentInfo?: { method?: Order["paymentMethod"]; status?: Order["paymentStatus"] }) => Order;
   updateOrderStatus: (orderId: string, status: Order["status"]) => void;
   acceptDelivery: (orderId: string) => void;
